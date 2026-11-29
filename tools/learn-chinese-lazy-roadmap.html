@@ -1856,8 +1856,11 @@ const RUNGS = [
     return practice ? '<div class="lz-practice">Practice round, nothing is scored</div>' : "";
   }
 
+  let practiceMiss = {};
+
   function buildPractice(){
     practice = true;
+    practiceMiss = {};
     queue = shuffle(WORDS.filter(function(w){ return S.cards[w.h]; }));
     renderStats(); renderBudget();
     $("deckLeft").textContent = String(queue.length);
@@ -1865,9 +1868,15 @@ const RUNGS = [
 
   /* Grading inside a practice round stays inside it. A card you miss is put
      back a few places so it comes round again; a card you get is done. */
+  const PRACTICE_MAX_REPEAT = 3;
   function practiceGrade(ok){
     if(!ok && current){
-      queue.splice(Math.min(queue.length, 4 + rnd(4)), 0, current);
+      const h = current.h;
+      const missed = (practiceMiss[h] = (practiceMiss[h] || 0) + 1);
+      if(missed <= PRACTICE_MAX_REPEAT){
+        const gap = Math.max(8, Math.floor(queue.length / 3)) * missed;
+        queue.splice(Math.min(queue.length, gap), 0, current);
+      }
     }
     nextCard();
     $("deckLeft").textContent = String(queue.length);
