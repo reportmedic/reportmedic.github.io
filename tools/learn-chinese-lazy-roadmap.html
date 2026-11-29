@@ -386,10 +386,10 @@
         <div class="lz-ex lz-hidden" id="deckExample"></div>
         <div class="hr2"></div>
         <div class="lz-stat">
-          <span>Known <b id="statKnown">0</b></span>
-          <span>Learning <b id="statLearning">0</b></span>
-          <span>Due today <b id="statDue">0</b></span>
-          <span>Sessions <b id="statSessions">0</b></span>
+          <span><span id="labKnown">Known</span> <b id="statKnown">0</b></span>
+          <span><span id="labLearning">Learning</span> <b id="statLearning">0</b></span>
+          <span><span id="labDue">Due today</span> <b id="statDue">0</b></span>
+          <span><span id="labSessions">Sessions</span> <b id="statSessions">0</b></span>
         </div>
       </div>
 
@@ -1789,12 +1789,24 @@ const RUNGS = [
     if(next){ S.rung = next.id; save(); }
   }
 
+  function setStat(labId, label, valId, value){
+    const l = $(labId), v = $(valId);
+    if(l) l.textContent = label;
+    if(v) v.textContent = String(value);
+  }
   function renderStats(){
+    if(practice){
+      setStat("labKnown","Correct","statKnown",practiceRight);
+      setStat("labLearning","Missed","statLearning",practiceWrong);
+      setStat("labDue","Left","statDue",queue.length);
+      setStat("labSessions","Words in round","statSessions",practiceWords);
+      return;
+    }
     const met = metWords().length;
-    $("statKnown").textContent = String(known().length);
-    $("statLearning").textContent = String(met - known().length);
-    $("statDue").textContent = String(dueCards().length);
-    $("statSessions").textContent = String(S.sessions);
+    setStat("labKnown","Known","statKnown",known().length);
+    setStat("labLearning","Learning","statLearning",met - known().length);
+    setStat("labDue","Due today","statDue",dueCards().length);
+    setStat("labSessions","Sessions","statSessions",S.sessions);
   }
 
   function showCard(){
@@ -1856,12 +1868,14 @@ const RUNGS = [
     return practice ? '<div class="lz-practice">Practice round, nothing is scored</div>' : "";
   }
 
-  let practiceMiss = {};
+  let practiceMiss = {}, practiceRight = 0, practiceWrong = 0, practiceWords = 0;
 
   function buildPractice(){
     practice = true;
     practiceMiss = {};
+    practiceRight = 0; practiceWrong = 0;
     queue = shuffle(WORDS.filter(function(w){ return S.cards[w.h]; }));
+    practiceWords = queue.length;
     renderStats(); renderBudget();
     $("deckLeft").textContent = String(queue.length);
   }
@@ -1870,6 +1884,7 @@ const RUNGS = [
      back a few places so it comes round again; a card you get is done. */
   const PRACTICE_MAX_REPEAT = 3;
   function practiceGrade(ok){
+    if(ok) practiceRight++; else practiceWrong++;
     if(!ok && current){
       const h = current.h;
       const missed = (practiceMiss[h] = (practiceMiss[h] || 0) + 1);
@@ -1880,6 +1895,7 @@ const RUNGS = [
     }
     nextCard();
     $("deckLeft").textContent = String(queue.length);
+    renderStats();
   }
 
   function grade(ok){
