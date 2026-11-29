@@ -1259,7 +1259,7 @@ const RUNGS = [
   function freshState(){
     return {
       rung:0, chars:false, sessions:0,
-      newPerDay:2, newDay:0, newCount:0, reviewsOnly:false,
+      newPerDay:2, newDay:0, newSeen:[], reviewsOnly:false,
       cards:{}, tone:{r:0,t:0}, ear:{r:0,t:0}, sign:{r:0,t:0},
       voice:""
     };
@@ -1270,7 +1270,10 @@ const RUNGS = [
     try{
       const raw = localStorage.getItem(KEY);
       if(!raw) return freshState();
-      return Object.assign(freshState(), JSON.parse(raw));
+      const st = Object.assign(freshState(), JSON.parse(raw));
+      if(!Array.isArray(st.newSeen)) st.newSeen = [];
+      delete st.newCount;
+      return st;
     }catch(e){ return freshState(); }
   }
   function save(){
@@ -1701,21 +1704,22 @@ const RUNGS = [
 
   /* New words are limited by a daily budget the reader sets, not by a fixed
      session size. Reviews are never limited by it. */
-  function newBudgetLeft(){
+  function rollDay(){
     const t = today();
-    if(S.newDay !== t){ S.newDay = t; S.newCount = 0; save(); }
-    return Math.max(0, (S.newPerDay||0) - S.newCount);
+    if(S.newDay !== t){ S.newDay = t; S.newSeen = []; save(); }
   }
-  function countNewShown(){
-    const t = today();
-    if(S.newDay !== t){ S.newDay = t; S.newCount = 0; }
-    S.newCount++;
+  function newUsed(){ rollDay(); return S.newSeen.length; }
+  function newBudgetLeft(){ return Math.max(0, (S.newPerDay||0) - newUsed()); }
+  function countNewShown(h){
+    rollDay();
+    if(S.newSeen.indexOf(h) >= 0) return;   /* shown earlier today, not a second one */
+    S.newSeen.push(h);
     save();
     renderBudget();
   }
   function renderBudget(){
     const el = $("newTodayPos");
-    if(el) el.textContent = "New today: " + S.newCount + " of " + (S.newPerDay||0);
+    if(el) el.textContent = "New today: " + newUsed() + " of " + (S.newPerDay||0);
     const b = $("reviewsOnly");
     if(b) b.textContent = "Reviews only: " + (S.reviewsOnly ? "on" : "off");
     const i = $("newPerDay");
@@ -1750,7 +1754,7 @@ const RUNGS = [
     if(!unseen) return "Every word on this roadmap has been seen and nothing is due for review." + keep + when;
     if(S.reviewsOnly) return "Reviews only is on and nothing is due right now." + keep + when;
     if(budget === 0) return "New words a day is set to 0, and nothing is due for review." + keep + when;
-    if(S.newCount >= budget) return "You have used today's new words, " + S.newCount + " of " + budget + ", and nothing is due for review. There are still " + unseen + " words you have not met." + keep + " Raise New words a day to take more now." + when;
+    if(newUsed() >= budget) return "You have used today's new words, " + newUsed() + " of " + budget + ", and nothing is due for review. There are still " + unseen + " words you have not met." + keep + " Raise New words a day to take more now." + when;
     return "Nothing is due for review right now." + keep + when;
   }
 
@@ -1884,9 +1888,16 @@ const RUNGS = [
   }
 
   function nextCard(){
-    current = queue.shift() || null;
     browseMode = false;
-    if(current && !S.cards[current.h]) countNewShown();
+    current = null;
+    while(queue.length){
+      const cand = queue.shift();
+      const isNew = !S.cards[cand.h];
+      if(isNew && !practice && newBudgetLeft() <= 0) continue;
+      current = cand;
+      if(isNew && !practice) countNewShown(cand.h);
+      break;
+    }
     if(current) deckHist.push(current.h);
     $("deckLeft").textContent = String(queue.length);
     showCard();
@@ -2618,11 +2629,11 @@ const RUNGS = [
       S.newPerDay = Math.max(0, Math.min(50, v));
       this.value = String(S.newPerDay);
       save(); renderBudget();
-      if(!queue.length) buildQueue();
+      if(!practice) buildQueue();
     });
     $("reviewsOnly").addEventListener("click", function(){
       S.reviewsOnly = !S.reviewsOnly; save(); renderBudget();
-      if(!queue.length) buildQueue();
+      if(!practice) buildQueue();
     });
 
     $("tonePair").addEventListener("click", function(){ newTone(); playTonePair(); });
