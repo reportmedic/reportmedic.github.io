@@ -176,6 +176,23 @@
     border:1px solid var(--border); background:rgba(255,255,255,.05);
     display:inline-flex; gap:8px; align-items:center; flex-wrap:wrap}
   .lz-opp-tag{font-size:10.5px; text-transform:uppercase; letter-spacing:.3px; opacity:.6}
+  .lz-statbtn{background:none; border:0; padding:0; font:inherit; color:inherit;
+    cursor:default}
+  .lz-statbtn.is-live{cursor:pointer; text-decoration:underline; text-underline-offset:3px;
+    text-decoration-color:rgba(124,247,212,.6)}
+  .lz-statbtn.is-live:hover{color:var(--brand2)}
+  .lz-missed{margin-top:10px; border:1px solid var(--border); border-radius:12px;
+    padding:10px 12px; background:rgba(0,0,0,.2)}
+  .lz-missed-row{display:flex; gap:10px; align-items:baseline; flex-wrap:wrap;
+    padding:6px 0; border-bottom:1px solid rgba(255,255,255,.07)}
+  .lz-missed-row:last-child{border-bottom:0}
+  .lz-missed-n{font-size:11.5px; opacity:.7; min-width:54px}
+  .lz-missed-say{margin-left:auto}
+  @media (max-width:520px){
+    .lz-missed-row{gap:8px}
+    .lz-missed-say{order:4; margin-left:auto}
+    .lz-missed-mean{order:5; flex-basis:100%; margin-left:54px}
+  }
   .lz-practice{display:inline-block; font-size:10.5px; text-transform:uppercase;
     letter-spacing:.3px; padding:2px 9px; border-radius:999px; margin-bottom:4px;
     border:1px solid rgba(124,247,212,.45); background:rgba(124,247,212,.1)}
@@ -385,9 +402,10 @@
         </div>
         <div class="lz-ex lz-hidden" id="deckExample"></div>
         <div class="hr2"></div>
+        <div class="lz-missed lz-hidden" id="missedList"></div>
         <div class="lz-stat">
           <span><span id="labKnown">Known</span> <b id="statKnown">0</b></span>
-          <span><span id="labLearning">Learning</span> <b id="statLearning">0</b></span>
+          <button class="lz-statbtn" id="missedBtn" type="button"><span id="labLearning">Learning</span> <b id="statLearning">0</b></button>
           <span><span id="labDue">Due today</span> <b id="statDue">0</b></span>
           <span><span id="labSessions">Sessions</span> <b id="statSessions">0</b></span>
         </div>
@@ -1795,13 +1813,18 @@ const RUNGS = [
     if(v) v.textContent = String(value);
   }
   function renderStats(){
+    const mb = $("missedBtn");
     if(practice){
       setStat("labKnown","Correct","statKnown",practiceRight);
       setStat("labLearning","Missed","statLearning",practiceWrong);
       setStat("labDue","Left","statDue",queue.length);
       setStat("labSessions","Words in round","statSessions",practiceWords);
+      if(mb) mb.classList.toggle("is-live", Object.keys(practiceMiss).length > 0);
+      if($("missedList") && !$("missedList").classList.contains("lz-hidden")) renderMissed();
       return;
     }
+    if(mb) mb.classList.remove("is-live");
+    hideMissed();
     const met = metWords().length;
     setStat("labKnown","Known","statKnown",known().length);
     setStat("labLearning","Learning","statLearning",met - known().length);
@@ -1870,14 +1893,62 @@ const RUNGS = [
 
   let practiceMiss = {}, practiceRight = 0, practiceWrong = 0, practiceWords = 0;
 
-  function buildPractice(){
+  function buildPracticeFrom(list){
     practice = true;
     practiceMiss = {};
     practiceRight = 0; practiceWrong = 0;
-    queue = shuffle(WORDS.filter(function(w){ return S.cards[w.h]; }));
+    hideMissed();
+    queue = shuffle(list.slice());
     practiceWords = queue.length;
     renderStats(); renderBudget();
     $("deckLeft").textContent = String(queue.length);
+  }
+  function buildPractice(){
+    buildPracticeFrom(WORDS.filter(function(w){ return S.cards[w.h]; }));
+  }
+
+  /* Words missed in this round, worst first. The round already counts
+     them in practiceMiss, so nothing extra is stored. */
+  function missedWords(){
+    wordIndex();
+    return Object.keys(practiceMiss)
+      .map(function(h){ return {w:BY_H[h], n:practiceMiss[h]}; })
+      .filter(function(x){ return x.w; })
+      .sort(function(a,b){ return b.n - a.n || a.w.p.localeCompare(b.w.p); });
+  }
+  function hideMissed(){
+    const box = $("missedList");
+    if(box){ box.classList.add("lz-hidden"); box.innerHTML = ""; }
+  }
+  function renderMissed(){
+    const box = $("missedList");
+    if(!box) return;
+    const rows = missedWords();
+    if(!rows.length){ hideMissed(); return; }
+    box.classList.remove("lz-hidden");
+    let html = '<div class="tiny muted" style="margin-bottom:6px">Missed this round, most missed first. '
+      + rows.length + ' word' + (rows.length===1?"":"s") + '.</div>';
+    rows.slice(0,25).forEach(function(r){
+      html += '<div class="lz-missed-row">' +
+        '<span class="lz-missed-n">' + r.n + (r.n===1?" miss":" misses") + '</span>' +
+        (S.chars ? '<span>'+esc(r.w.h)+'</span>' : '') +
+        '<b>'+esc(r.w.p)+'</b>' +
+        '<span class="lz-missed-mean" style="opacity:.86;font-size:13px">'+esc(r.w.e)+'</span>' +
+        '<button class="lz-say lz-missed-say" type="button" data-say="'+esc(r.w.h)+'">Hear</button>' +
+        '</div>';
+    });
+    if(rows.length > 25) html += '<div class="tiny muted" style="padding-top:6px">and '+(rows.length-25)+' more</div>';
+    html += '<div class="lz-btnrow lz-noprint"><button class="btn primary" type="button" id="drillMissed">Drill these '
+      + rows.length + '</button><button class="btn" type="button" id="closeMissed">Close</button></div>';
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll("button[data-say]"), function(b){
+      b.addEventListener("click", function(){ sayNow(b.getAttribute("data-say"), null, b); });
+    });
+    $("closeMissed").addEventListener("click", hideMissed);
+    $("drillMissed").addEventListener("click", function(){
+      buildPracticeFrom(rows.map(function(r){ return r.w; }));
+      nextCard();
+    });
   }
 
   /* Grading inside a practice round stays inside it. A card you miss is put
@@ -2617,6 +2688,10 @@ const RUNGS = [
       }
       S.sessions++; save(); renderStats();
       nextCard();
+    });
+    $("missedBtn").addEventListener("click", function(){
+      if(!practice || !Object.keys(practiceMiss).length) return;
+      if($("missedList").classList.contains("lz-hidden")) renderMissed(); else hideMissed();
     });
     $("deckPractice").addEventListener("click", function(){
       buildPractice();
