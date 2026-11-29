@@ -1671,13 +1671,32 @@ const RUNGS = [
      on into later steps if the day's budget is bigger than what is left in it.
      A word from a step below the current one is never pulled back in. */
   function freshFor(n){
+    if(n <= 0) return [];
     const start = wordRung(S.rung);
-    const ladder = RUNGS.filter(x=>x.kind==="words" && x.batch>=start.batch);
+    const steps = RUNGS.filter(function(x){ return x.kind==="words"; });
+    const ahead  = steps.filter(function(x){ return x.batch >= start.batch; });
+    const behind = steps.filter(function(x){ return x.batch <  start.batch; });
     let out = [];
-    for(let i=0;i<ladder.length && out.length<n;i++){
-      out = out.concat(shuffle(wordsIn(ladder[i].batch).filter(w=>!S.cards[w.h])));
-    }
-    return out.slice(0, Math.max(0,n));
+    /* The current step and later ones first, then anything still unmet in an
+       earlier step. Running out of words in front must never mean running out
+       of words altogether. */
+    ahead.concat(behind).forEach(function(r){
+      if(out.length >= n) return;
+      out = out.concat(shuffle(wordsIn(r.batch).filter(function(w){ return !S.cards[w.h]; })));
+    });
+    return out.slice(0, n);
+  }
+
+  /* BUG 2. Inserting the feelings step renumbered everything after it, so a
+     stored step could silently come to mean a different one. Put the highlight
+     back wherever unmet words actually start. */
+  function repairRung(){
+    const unmet = function(x){ return wordsIn(x.batch).some(function(w){ return !S.cards[w.h]; }); };
+    const here = RUNGS.find(function(x){ return x.id === S.rung; });
+    if(here && here.kind === "words" && unmet(here)) return;
+    if(here && here.kind !== "words") return;
+    const first = RUNGS.filter(function(x){ return x.kind==="words"; }).find(unmet);
+    if(first && first.id !== S.rung){ S.rung = first.id; save(); }
   }
 
   /* New words are limited by a daily budget the reader sets, not by a fixed
@@ -1731,7 +1750,8 @@ const RUNGS = [
     if(!unseen) return "Every word on this roadmap has been seen and nothing is due for review." + keep + when;
     if(S.reviewsOnly) return "Reviews only is on and nothing is due right now." + keep + when;
     if(budget === 0) return "New words a day is set to 0, and nothing is due for review." + keep + when;
-    return "You have used today's new words, " + S.newCount + " of " + budget + ", and nothing is due for review. There are still " + unseen + " words you have not met." + keep + " Raise New words a day to take more now." + when;
+    if(S.newCount >= budget) return "You have used today's new words, " + S.newCount + " of " + budget + ", and nothing is due for review. There are still " + unseen + " words you have not met." + keep + " Raise New words a day to take more now." + when;
+    return "Nothing is due for review right now." + keep + when;
   }
 
   /* Deliberately reviewing before a card is due. It works against the spacing,
@@ -2685,6 +2705,7 @@ const RUNGS = [
     $("toneRight").textContent=String(S.tone.r); $("toneTried").textContent=String(S.tone.t);
     $("earRight").textContent=String(S.ear.r); $("earTried").textContent=String(S.ear.t);
     $("signRight").textContent=String(S.sign.r); $("signTried").textContent=String(S.sign.t);
+    repairRung();
     deckNav(); toneNav(); earNav(); signNav();
     runLookup();
     applyChars();
